@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="index.mjs"></script>
+    <script type="module">
+        import { starter } from './index.mjs';
+        starter();
+    </script>
+</head>
+<body>
+    <header class="profile-bar">
+        <div>
+            <span id="current-profile">Loading profiles...</span>
+            <div class="profile-menu">
+                <button type="button" id="profile-menu-toggle" aria-expanded="false" aria-controls="profile-menu-panel">Menu</button>
+                <div id="profile-menu-panel" role="group" aria-label="Profile actions" hidden>
+                    <button type="button" id="settings-open">Settings</button>
+                    <button type="button" id="profile-open">Sign in</button>
+                    <button type="button" id="profile-add" hidden>Add member</button>
+                    <button type="button" id="profile-logout" hidden>Sign out</button>
+                </div>
+            </div>
+        </div>
+    </header>
+    <section class="calendar-toolbar" aria-label="Calendar navigation">
+        <div>
+            <button type="button" id="calendar-prev" aria-label="Previous week" title="Previous">
+                <span class="calendar-chevron" aria-hidden="true"></span>
+            </button>
+            <button type="button" id="calendar-today">Today</button>
+            <button type="button" id="calendar-next" aria-label="Next week" title="Next">
+                <span class="calendar-chevron" aria-hidden="true"></span>
+            </button>
+        </div>
+        <h1 id="calendar-title" aria-live="polite"></h1>
+        <div role="group" aria-label="Calendar view">
+            <button type="button" data-calendar-view="week" aria-pressed="true">Week</button>
+            <button type="button" data-calendar-view="month" aria-pressed="false">Month</button>
+        </div>
+    </section>
+    <section id="settings-panel" class="profile-panel settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+        <div class="event-popup-header">
+            <strong id="settings-title">Calendar settings</strong>
+            <button type="button" id="settings-close">Close</button>
+        </div>
+        <p id="settings-error" role="alert" hidden></p>
+        <h2>Apple Calendar</h2>
+        <p id="apple-status" role="status"></p>
+        <form id="apple-connect">
+            <label for="apple-email">Apple Account email</label>
+            <input type="email" id="apple-email" name="email" maxlength="254" autocomplete="username" required>
+            <label for="apple-password">App-specific password</label>
+            <input type="password" id="apple-password" name="password" autocomplete="off" pattern="[A-Za-z0-9]{4}(-[A-Za-z0-9]{4}){3}" placeholder="xxxx-xxxx-xxxx-xxxx" required>
+            <p>Use an <a href="https://support.apple.com/en-us/102654" target="_blank" rel="noopener noreferrer">app-specific password</a>, never your main Apple password. Connect on this device using localhost, or use HTTPS.</p>
+            <button type="submit">Connect iCloud</button>
+        </form>
+        <div id="apple-connected" hidden>
+            <form id="apple-selection">
+                <strong>Calendars to display</strong>
+                <div id="apple-calendars"></div>
+                <p>Imports are read-only and shared on the family calendar. The import window is the past 30 days and next 180 days.</p>
+                <p>Clearing the selection removes this member's imported events, not the originals in iCloud.</p>
+                <button type="submit">Save selection and import</button>
+            </form>
+            <button type="button" id="apple-sync">Sync now</button>
+            <button type="button" id="apple-disconnect">Disconnect and remove imports</button>
+        </div>
+        <h2>Google Calendar</h2>
+        <p id="google-status" role="status">Connect your Google calendars to this profile.</p>
+        <button type="button" id="google-connect">Connect Google Calendar</button>
+        <div id="google-connected" hidden>
+            <form id="google-selection">
+                <strong>Calendars to display</strong>
+                <div id="google-calendars"></div>
+                <p>Read-only imports are shared on the family display and include the past 30 days and next 180 days. Edit originals in Google Calendar.</p>
+                <p>Clearing the selection removes this member's Google imports, not the originals.</p>
+                <button type="submit">Save selection and import</button>
+            </form>
+            <button type="button" id="google-sync">Sync now</button>
+            <button type="button" id="google-disconnect">Disconnect and remove imports</button>
+        </div>
+    </section>
+    <section id="profile-panel" class="profile-panel" role="dialog" aria-modal="true" aria-labelledby="profile-panel-title" hidden>
+        <div class="event-popup-header">
+            <strong id="profile-panel-title">Family profiles</strong>
+            <button type="button" id="profile-close">Close</button>
+        </div>
+        <p id="profile-error" role="alert" hidden></p>
+        <form id="profile-login">
+            <label for="profile-select">Family member</label>
+            <select id="profile-select" name="profile_id" required></select>
+            <label for="profile-pin">Six-digit PIN</label>
+            <input id="profile-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="current-password" required>
+            <button type="submit">Sign in</button>
+        </form>
+        <form id="profile-create" hidden>
+            <h2>Add family member</h2>
+            <label for="profile-name">Display name</label>
+            <input id="profile-name" name="name" maxlength="80" required>
+            <label for="profile-color">Calendar color</label>
+            <input id="profile-color" name="calendar_color" type="color" value="#007bff">
+            <label for="profile-avatar">Avatar</label>
+            <select id="profile-avatar" name="avatar">
+                <option value="cat">Cat</option>
+                <option value="dog">Dog</option>
+                <option value="fox">Fox</option>
+                <option value="owl">Owl</option>
+            </select>
+            <label for="profile-new-pin">Six-digit PIN</label>
+            <input id="profile-new-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="new-password" required>
+            <button type="submit">Create profile</button>
+        </form>
+        <p>Sign out after use. Sessions expire after one hour or a server restart.</p>
+    </section>
+    <div id="event-popup">
+        <div class="event-popup-header">
+            <strong id="event-popup-title">Add event</strong>
+            <button type="button" id="event-close" aria-label="Close event popup">Close</button>
+        </div>
+        <form id="event-form">
+            <label for="title">Title:</label>
+            <input type="text" id="title" name="title" required>
+            <label for="description">Description:</label>
+            <input type="text" id="description" name="description">
+            <label for="location">Location:</label>
+            <input type="text" id="location" name="location">
+            <label for="category">Category:</label>
+            <select id="category" name="category" required></select>
+           <div class="event-time-row">
+    <label>
+        Start date:
+        <input type="date" id="date" name="date" required>
+    </label>
+    <label>
+        Hour:
+        <select id="hour" name="hour"></select>
+    </label>
+    <label>
+        Minute:
+        <select id="minute" name="minute"></select>
+    </label>
+</div>
+            <div class="event-time-row">
+                <label>
+                    End date:
+                    <input type="date" id="end-date" name="end_date" required>
+                </label>
+                <label>
+                    Hour:
+                    <select id="end-hour" name="end_hour"></select>
+                </label>
+                <label>
+                    Minute:
+                    <select id="end-minute" name="end_minute"></select>
+                </label>
+            </div>
+            <p id="event-error" role="alert" hidden></p>
+            <div class="event-actions">
+                <button type="button" id="event-cancel">Cancel</button>
+                <button type="button" id="event-edit" hidden>Edit</button>
+                <button type="submit">Save</button>
+            </div>
+        </form>
+    </div>
+   <p id="calendar-error" role="alert" hidden></p>
+   <div id="content"></div>
+</body>
+</html>
