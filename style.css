@@ -393,6 +393,52 @@ button:focus-visible,
     flex-wrap: wrap;
 }
 
+#morning-alert {
+    flex-shrink: 0;
+    align-items: center;
+    gap: 20px;
+    margin-bottom: 20px;
+    padding: 20px 24px;
+    max-height: 35vh;
+    overflow: auto;
+    border: 2px solid #548c7f;
+    border-left: 8px solid #facc15;
+    border-radius: 14px;
+    background: #fff4bf;
+    color: #1e3a36;
+    box-shadow: 0 6px 20px #1e3a361a;
+}
+
+#morning-alert:not([hidden]) {
+    display: flex;
+}
+
+.morning-alert-copy {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#morning-alert-heading {
+    font-size: 16px;
+}
+
+#morning-alert-title {
+    margin: 8px 0;
+    font-size: clamp(24px, 3vw, 36px);
+    line-height: 1.2;
+}
+
+#morning-alert-meta,
+#morning-alert-location {
+    margin: 6px 0 0;
+    font-size: 17px;
+}
+
+#morning-alert-dismiss {
+    flex-shrink: 0;
+}
+
 .profile-bar > div {
     display: flex;
     align-items: center;
@@ -419,6 +465,21 @@ button:focus-visible,
 
 .profile-menu {
     position: relative;
+}
+
+#connection-status {
+    max-width: 100%;
+    color: #35564e;
+    overflow-wrap: anywhere;
+}
+
+#offline-clock {
+    margin: 0;
+    color: #1e3a36;
+}
+
+#offline-clock::backdrop {
+    background: #1e3a3680;
 }
 
 #profile-menu-panel {
@@ -723,6 +784,20 @@ body {
 }
 
 @media (max-width: 600px) {
+    #morning-alert {
+        flex-wrap: wrap;
+        gap: 12px;
+        padding: 16px;
+    }
+
+    .morning-alert-copy {
+        flex-basis: 100%;
+    }
+
+    #morning-alert-dismiss {
+        margin-left: auto;
+    }
+
     .calendar-toolbar {
         grid-template-columns: minmax(0, 1fr);
     }

@@ -14,11 +14,13 @@
 <body>
     <header class="profile-bar">
         <div>
+            <span id="connection-status" role="status">Checking internet...</span>
             <span id="current-profile">Loading profiles...</span>
             <div class="profile-menu">
                 <button type="button" id="profile-menu-toggle" aria-expanded="false" aria-controls="profile-menu-panel">Menu</button>
                 <div id="profile-menu-panel" role="group" aria-label="Profile actions" hidden>
                     <button type="button" id="settings-open">Settings</button>
+                    <button type="button" id="clock-open">Date and time</button>
                     <button type="button" id="profile-open">Sign in</button>
                     <button type="button" id="profile-add" hidden>Add member</button>
                     <button type="button" id="profile-logout" hidden>Sign out</button>
@@ -26,6 +28,29 @@
             </div>
         </div>
     </header>
+    <dialog id="offline-clock" class="profile-panel" aria-labelledby="offline-clock-title">
+        <h2 id="offline-clock-title">Confirm date and time</h2>
+        <p>Starting without internet? Enter the current local date and time. Only the calendar clock changes, not the device clock.</p>
+        <form id="offline-clock-form">
+            <label for="offline-date">Current date</label>
+            <input id="offline-date" name="date" type="date" min="0001-01-01" max="9999-12-31" required>
+            <label for="offline-time">Current time</label>
+            <input id="offline-time" name="time" type="time" required>
+            <p id="offline-clock-error" role="alert" hidden></p>
+            <button type="submit">Use this date and time</button>
+            <button type="button" id="offline-clock-device">Use device clock</button>
+            <button type="button" id="offline-clock-cancel">Cancel</button>
+        </form>
+    </dialog>
+    <section id="morning-alert" aria-labelledby="morning-alert-heading" hidden>
+        <div class="morning-alert-copy" role="status" aria-live="polite" aria-atomic="true">
+            <strong id="morning-alert-heading">Today's main event</strong>
+            <h2 id="morning-alert-title"></h2>
+            <p id="morning-alert-meta"></p>
+            <p id="morning-alert-location" hidden></p>
+        </div>
+        <button type="button" id="morning-alert-dismiss">Dismiss</button>
+    </section>
     <section class="calendar-toolbar" aria-label="Calendar navigation">
         <div>
             <button type="button" id="calendar-prev" aria-label="Previous week" title="Previous">

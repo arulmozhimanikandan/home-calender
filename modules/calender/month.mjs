@@ -2,6 +2,7 @@ import { dateId, monthDates } from './calendar-dates.mjs';
 import { dateMinutes, displayEventRange, formatTime } from './event-time.mjs';
 import { showEventPopup, showEventDetails } from './event-popup.mjs';
 import { categories } from './categories.mjs';
+import { appNow } from './app-clock.mjs';
 
 const monthItem = document.createElement('div');
 monthItem.className = 'month-item';
@@ -9,7 +10,7 @@ const weekdayFormatter = new Intl.DateTimeFormat(undefined, { weekday: 'short' }
 
 function renderMonth(anchor, events) {
     const dates = monthDates(anchor);
-    const today = dateId(new Date());
+    const today = dateId(appNow());
     const ranges = events.map(event => {
         const categoryId = event.category ?? 'family';
         if (!Object.hasOwn(categories, categoryId)) throw new Error(`Unknown event category: ${categoryId}`);

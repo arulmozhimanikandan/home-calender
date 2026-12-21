@@ -4,6 +4,171 @@ Start the browser application with `node server.mjs`, then open
 `http://localhost:3000`. Browser modules need a DOM; do not run `index.mjs`
 directly in Node.
 
+## Minified build and release package
+
+From the source project, install build dependencies and create a browser build:
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+The build bundles all browser modules into a minified `dist/index.mjs`, minifies
+`dist/style.css`, and copies the application HTML. Restarting the server selects
+the complete build automatically. Without `dist`, the original source frontend
+still works. An incomplete build is reported as an error instead of silently
+falling back. No source maps are shipped. Backend modules remain unchanged so
+SQLite paths, encrypted credentials, and provider integrations retain their
+behavior.
+
+Create a deployable archive with:
+
+```sh
+npm run package
+```
+
+This builds the frontend and creates `release/family-calendar-<version>.tar.gz`.
+It includes the minified frontend, required application source modules, setup
+scripts, and locked dependencies' manifest. It does **not** include `.env`,
+SQLite data, encryption keys, `node_modules`, test files, or unrelated files.
+The release manifest omits the test command because tests belong to the source
+checkout. Build dependencies are development-only and are not installed by the
+Pi setup.
+
+Extract the archive on the Pi, enter the extracted directory, add your private
+`.env` and existing calendar data separately, then run the Desktop or Lite
+installer below. The prebuilt frontend does not need compiling on the Pi.
+For development against unbundled frontend files, remove only the generated
+`dist/index.html`, `dist/index.mjs`, and `dist/style.css`, then remove the empty
+`dist` directory and restart the server.
+
+Packaging alone does not publish an update. The maintenance updater below
+accepts only signed releases published to the configured repository.
+
+## Signed online updates (maintenance command only)
+
+The update source is the public GitHub repository
+[`arulmozhimanikandan/home-calender`](https://github.com/arulmozhimanikandan/home-calender).
+No GitHub token is stored on the Pi. There is deliberately no in-app update
+button: installation is a maintenance operation from a terminal or SSH.
+
+### One-time release signing setup
+
+On the trusted release-building computer, generate an Ed25519 key **outside the
+project directory** and keep the private key backed up securely:
+
+```sh
+umask 077
+mkdir -p "$HOME/.config/family-calendar-signing"
+openssl genpkey -algorithm ED25519 \
+  -out "$HOME/.config/family-calendar-signing/release-private.pem"
+openssl pkey -in "$HOME/.config/family-calendar-signing/release-private.pem" \
+  -pubout -out "$HOME/.config/family-calendar-signing/release-public.pem"
+```
+
+Transfer only the **public** key to each Pi through a trusted channel, then
+install it as `~/.config/family-calendar/release-public.pem`. Create that
+directory with mode 700 and the key file with mode 600. Never fetch a replacement
+trust key from a release or publish the private key. Key rotation currently
+requires another trusted manual public-key installation.
+
+Install this updater-enabled application on the Pi manually once (including its
+production dependencies), and restart its service. Older versions without the
+updater and `/health` endpoint must be bootstrapped this way. The Node runtime
+must remain outside the application directory, as with the Pi installer. If the
+installer installed a private Node runtime, put its `bin` directory on your
+terminal's `PATH` before running the maintenance commands.
+
+### Publish a version
+
+In the source checkout, after testing your changes:
+
+```sh
+npm version patch --no-git-tag-version
+npm run package
+npm run release:sign -- "$HOME/.config/family-calendar-signing/release-private.pem"
+```
+
+Create a **stable**, non-draft GitHub Release tagged `v<version>` and upload
+these three files from the generated release output:
+
+- The versioned `family-calendar-<version>.tar.gz` archive.
+- `release-manifest.json`.
+- `release-manifest.sig` (binary Ed25519 signature).
+
+The signed manifest binds the version, repository, archive name, SHA-256, and
+byte count. Release tags and archive package versions must agree. Update checks
+use GitHub's latest stable release; prereleases and downgrades are not supported.
+No release or signing key is published automatically by these scripts.
+
+### Update the Pi
+
+From its installed application directory, as the primary Pi user, **not root**:
+
+```sh
+npm run update:check
+npm run update:install -- --yes
+```
+
+The install command requires sudo permission for the existing
+`family-calendar.service`; no passwordless sudo rule is added. A working
+internet connection and an accurate OS clock for HTTPS are required. The
+app-only offline clock cannot correct TLS certificate checks.
+
+The updater verifies the release signature against the separately installed
+public key, verifies the archive checksum and size, rejects unsafe archives,
+extracts to a private sibling directory, and installs locked production
+dependencies with lifecycle scripts disabled **before stopping the calendar**.
+If download, verification, or dependency preparation fails, the running app
+stays untouched.
+
+During installation it:
+
+1. Shows maintenance responses and stops the server.
+2. Copies `.env` and the complete calendar data directory, including SQLite
+   sidecars and the encryption key, into the staged installation.
+3. Retains the entire previous installation as a private backup and switches
+   the application directory at the same installed path.
+4. Starts the new server and checks its versioned `/health` endpoint.
+5. Reopens access on success, or restores the previous application **and its
+   original data** if the new version fails.
+
+Do not edit events during maintenance or run a second manually started server
+against the same database. Sessions are lost on service restart. Reload the
+full-screen browser after success; it is not forcibly restarted.
+
+The updater prints its private recovery directory before switching. Backups
+contain credentials and remain on disk; manage their storage and retention
+manually. Do not copy them into a public release or restore an old database over
+newer user activity.
+
+### Interrupted updates
+
+An update lock prevents concurrent installations. After a power loss or killed
+updater, inspect the service and printed recovery directory, then run:
+
+```sh
+node scripts/update.mjs recover --yes
+```
+
+Recovery refuses while the recorded updater PID still exists. Before a recorded
+commit it restores the prior installation/data; after commit it checks the new
+version and clears its maintenance marker. Retained recovery files are not
+silently deleted.
+
+If interruption happened between directory renames and the application path is
+missing, run the retained updater from the printed recovery directory:
+
+```sh
+node /path/to/recovery/previous-installation/scripts/update.mjs recover \
+  --app-dir /absolute/original/application/path --yes
+```
+
+Do not remove a stale update lock without inspecting its recovery state.
+Recovery is a maintenance action, not an unattended power-loss guarantee; test
+the upgrade procedure on your actual Pi before relying on remote updates.
+
 ## Raspberry Pi full-screen app
 
 Use **64-bit Raspberry Pi OS Desktop or Lite**, preferably on a Pi 4 or Pi 5.
@@ -90,6 +255,56 @@ and muted dates from adjoining months. Click a date or empty day to open the
 existing popup, then choose start and end times. Click an event to view its
 details. Local events remain editable when signed in; Apple and Google imports
 remain read-only in both views.
+
+## Starting and staying offline
+
+The local Node server, browser assets, SQLite profiles/PINs, and event
+create/edit operations require no internet after installation. Keep the server
+running on the Pi; this is not a service-worker app that runs without its local
+backend. The initial software installation still requires internet.
+
+On startup the server makes a short HTTPS connectivity probe to
+`www.gstatic.com/generate_204` (no calendar or account data is sent). If it
+cannot reach that endpoint, the app asks for the current **date and time**
+before opening the calendar. A blocked endpoint or incorrect device clock can
+also make this check report offline.
+
+The entered clock applies only to the current browser page, advances while the
+app runs, and drives Today, date highlights, and the 07:00 alert. It does not
+change the Raspberry Pi system clock, timezone, authentication timers, or
+provider import windows. Set the Pi's local timezone during setup. On reload,
+an offline startup asks again. **Menu > Date and time** lets you correct the app
+clock or return to the device clock. Reconnecting does not silently replace a
+manually confirmed clock; switch back after the OS has synchronized its time.
+
+Connectivity is checked every minute and on browser network/visibility changes.
+Losing internet mid-session does not interrupt the calendar or open a clock
+prompt. Local saves and sign-in still work, and previously imported Apple/Google
+events remain visible. Provider connect/sync needs internet and reports failures;
+failed syncs retain cached imports. Offline mode does not extend the cached
+import date window or sync automatically when connectivity returns.
+
+If the local server itself cannot be reached, the status reports that separately;
+start/restart it to restore local operations. Internet availability does not
+guarantee that either calendar provider is reachable. A Pi with an incorrect
+system clock may also need OS time correction before HTTPS sync/OAuth works.
+
+## Morning main-event alert
+
+From **07:00 in the device's local time**, a large, steady-highlight card shows
+today's earliest event above the calendar. Local, Apple, and Google events are
+included. All-day events count from midnight; events continuing into today are
+also eligible. Events ending exactly at today's midnight are excluded.
+
+The alert remains visible even after the event time passes, until **Dismiss**
+is pressed. Dismissal applies to today and is remembered only while this page
+stays open: reloading or restarting shows the alert again after 07:00.
+At midnight the old alert clears, and the new day's alert becomes eligible at
+07:00. No alert is shown when today has no events.
+
+The page checks the clock every minute and when returning to the foreground.
+Successful event saves or calendar imports also refresh its choice. It always
+uses the actual current day, regardless of which week/month you are viewing.
 
 ## Apple Calendar
 

@@ -1,6 +1,7 @@
 import { initializeCalendar } from './modules/calender/calendar-view.mjs';
 import { initializeProfiles } from './modules/profiles.mjs';
 import './modules/settings.mjs';
+import { initializeOffline } from './modules/offline.mjs';
 
 const menu = document.querySelector('.profile-menu');
 const menuToggle = document.querySelector('#profile-menu-toggle');
@@ -22,7 +23,7 @@ menuToggle.addEventListener('click', () => {
 menuPanel.addEventListener('click', event => {
     if (!(event.target instanceof Element) || !event.target.closest('button')) return;
     closeMenu();
-    const dialog = document.querySelector('.profile-panel:not([hidden])');
+    const dialog = document.querySelector('dialog[open], .profile-panel:not(dialog):not([hidden])');
     if (!dialog) menuToggle.focus();
     else if (!dialog.contains(document.activeElement)) dialog.querySelector('button, input, select').focus();
 });
@@ -40,7 +41,8 @@ document.addEventListener('keydown', event => {
     }
 });
 
-const starter = () => {
+const starter = async () => {
+    await initializeOffline();
     const contentDiv = document.getElementById('content');
     initializeCalendar(contentDiv);
     initializeProfiles();

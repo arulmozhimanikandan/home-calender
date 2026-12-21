@@ -1,6 +1,7 @@
 import { dayItem } from './day.mjs';
 import { showEventPopup } from './event-popup.mjs';
 import { dateId, weekDates } from './calendar-dates.mjs';
+import { appNow } from './app-clock.mjs';
 
 const weekItem = document.createElement('div');
 weekItem.className = 'week-item';
@@ -11,7 +12,7 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, {
 
 function renderWeek(anchor) {
     weekItem.replaceChildren();
-    const today = dateId(new Date());
+    const today = dateId(appNow());
     for (const date of weekDates(anchor)) {
         const id = dateId(date);
         const dayLabel = document.createElement('div');

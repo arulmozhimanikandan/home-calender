@@ -30,7 +30,7 @@ test('event times reject invalid dates, missing times and non-positive durations
     assert.equal(eventRange(event).end - eventRange(event).start, 60);
 });
 
-test('migration preserves old records and saves and reads new end times', async () => {
+test('migration preserves old records and saves and reads new end times', async t => {
     const directory = mkdtempSync(join(tmpdir(), 'family-calendar-test-'));
     const databasePath = join(directory, 'calendar.sqlite');
     let db;
@@ -151,11 +151,46 @@ test('migration preserves old records and saves and reads new end times', async 
             .replace("'./modules/db/services/google-client.mjs'", JSON.stringify(googleClientUrl))
             .replace("'./modules/calender/event-time.mjs'", JSON.stringify(import.meta.resolve('../../calender/event-time.mjs')))
             .replace("'./modules/calender/categories.mjs'", JSON.stringify(import.meta.resolve('../../calender/categories.mjs')))
+            .replace("existsSync('.calendar-maintenance')", `existsSync(${JSON.stringify(join(directory, 'maintenance-marker'))})`)
             .replace(/\napp\.listen\([\s\S]*$/, '\nexport { app };\n');
         const { app } = await import(`data:text/javascript;base64,${Buffer.from(serverSource).toString('base64')}`);
         await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
         const url = `http://127.0.0.1:${server.address().port}/events`;
         const origin = `http://127.0.0.1:${server.address().port}`;
+        const healthResponse = await fetch(`${origin}/health`);
+        assert.equal(healthResponse.status, 200);
+        assert.equal(healthResponse.headers.get('cache-control'), 'no-store');
+        assert.equal((await healthResponse.json()).version, JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url))).version);
+        writeFileSync(join(directory, 'maintenance-marker'), 'Maintenance test');
+        assert.equal((await fetch(`${origin}/events`)).status, 503);
+        assert.equal((await fetch(`${origin}/events`, { method: 'POST' })).status, 503);
+        assert.equal((await fetch(`${origin}/index.mjs`)).status, 503);
+        assert.equal((await fetch(`${origin}/health`)).status, 200);
+        rmSync(join(directory, 'maintenance-marker'));
+        const realFetch = globalThis.fetch;
+        const realNow = Date.now.bind(Date);
+        let probeCalls = 0;
+        let probeOnline = true;
+        const fetchMock = t.mock.method(globalThis, 'fetch', (input, options) => {
+            if (input === 'https://www.gstatic.com/generate_204') {
+                probeCalls++;
+                assert.equal(options.redirect, 'error');
+                if (!probeOnline) return Promise.reject(new Error('Offline test'));
+                return Promise.resolve(new Response(null, { status: 204 }));
+            }
+            return realFetch(input, options);
+        });
+        const connectivityResponse = await fetch(`${origin}/connectivity`);
+        assert.equal(connectivityResponse.headers.get('cache-control'), 'no-store');
+        assert.deepEqual(await connectivityResponse.json(), { online: true });
+        await fetch(`${origin}/connectivity`);
+        assert.equal(probeCalls, 1);
+        probeOnline = false;
+        const timeMock = t.mock.method(Date, 'now', () => realNow() + 20000);
+        assert.deepEqual(await (await fetch(`${origin}/connectivity`)).json(), { online: false });
+        assert.equal(probeCalls, 2);
+        timeMock.mock.restore();
+        fetchMock.mock.restore();
         process.env.GOOGLE_REDIRECT_URI = `${origin}/settings/google/callback`;
         const jsonHeaders = { 'Content-Type': 'application/json' };
         assert.equal((await fetch(url, {

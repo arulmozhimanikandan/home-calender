@@ -1,17 +1,20 @@
 import { weekItem, renderWeek } from './week.mjs';
 import { monthItem, renderMonth } from './month.mjs';
-import { weekDates, shiftDate } from './calendar-dates.mjs';
+import { dateId, weekDates, shiftDate } from './calendar-dates.mjs';
 import { renderEvents } from './event-blocks.mjs';
 import { eventRange } from './event-time.mjs';
 import { hideEventPopup, hasEventChanges, updateSaveButton } from './event-popup.mjs';
 import { getCurrentProfile, showProfilePanel, requestSignIn } from '../profiles.mjs';
+import { initializeMorningAlert } from './morning-alert.mjs';
+import { appNow } from './app-clock.mjs';
 
 let content;
 let view = 'week';
-let anchor = new Date();
+let anchor = appNow();
 anchor.setHours(12, 0, 0, 0);
 let events = [];
 let loadNumber = 0;
+let updateMorningAlert;
 
 function renderCurrentEvents(data = events) {
     if (view === 'month') renderMonth(anchor, data);
@@ -44,6 +47,7 @@ async function updateCalendar() {
     if (number !== loadNumber) return;
     renderCurrentEvents(result);
     events = result;
+    updateMorningAlert(events);
     document.querySelector('#calendar-error').hidden = true;
 }
 
@@ -57,8 +61,25 @@ function showError(error) {
 
 function initializeCalendar(container) {
     content = container;
+    anchor = appNow();
+    anchor.setHours(12, 0, 0, 0);
+    updateMorningAlert = initializeMorningAlert(document.querySelector('#morning-alert'));
     showView();
     updateCalendar().catch(showError);
+    let displayedToday = dateId(appNow());
+    document.addEventListener('appclockchange', () => {
+        anchor = appNow();
+        anchor.setHours(12, 0, 0, 0);
+        displayedToday = dateId(appNow());
+        showView();
+    });
+    setInterval(() => {
+        const today = dateId(appNow());
+        if (today !== displayedToday) {
+            displayedToday = today;
+            showView();
+        }
+    }, 60000);
 }
 
 for (const button of document.querySelectorAll('[data-calendar-view]')) {
@@ -74,7 +95,7 @@ for (const [selector, direction] of [['#calendar-prev', -1], ['#calendar-next', 
     });
 }
 document.querySelector('#calendar-today').addEventListener('click', () => {
-    anchor = new Date();
+    anchor = appNow();
     anchor.setHours(12, 0, 0, 0);
     showView();
 });

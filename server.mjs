@@ -1,4 +1,5 @@
 import express from 'express';
+import { existsSync, readFileSync } from 'node:fs';
 import { createEvent, getEvents, updateEvent, getEventSource } from './modules/db/services/event.services.mjs';
 import { eventRange } from './modules/calender/event-time.mjs';
 import { categories } from './modules/calender/categories.mjs';
@@ -12,15 +13,33 @@ import { GoogleError, googleConfiguration, createGoogleAuthorization } from './m
 
 const app = express();
 const port = 3000;
+const applicationVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;
+const frontendRoot = existsSync('dist') ? 'dist' : '.';
+if (frontendRoot === 'dist') {
+    for (const file of ['index.html', 'index.mjs', 'style.css']) {
+        if (!existsSync(`dist/${file}`)) throw new Error(`Incomplete browser build: dist/${file}. Run npm run build.`);
+    }
+}
 
 app.use(express.json({ limit: '16kb' }));
+app.use((req, res, next) => {
+    if (req.path !== '/health' && existsSync('.calendar-maintenance')) {
+        return res.status(503).json({ message: 'Calendar maintenance in progress. Please reload shortly.' });
+    }
+    next();
+});
+app.get('/health', (req, res) => {
+    res.set('Cache-Control', 'no-store').json({ version: applicationVersion });
+});
 app.use(['/profiles', '/session', '/settings'], (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
 });
-app.use('/modules/calender', express.static('modules/calender'));
-for (const file of ['index.mjs', 'style.css', 'modules/profiles.mjs', 'modules/settings.mjs']) {
-    app.get(`/${file}`, (req, res) => res.sendFile(file, { root: '.' }));
+if (frontendRoot === '.') app.use('/modules/calender', express.static('modules/calender'));
+const frontendFiles = frontendRoot === 'dist'
+    ? ['index.mjs', 'style.css'] : ['index.mjs', 'style.css', 'modules/profiles.mjs', 'modules/settings.mjs', 'modules/offline.mjs'];
+for (const file of frontendFiles) {
+    app.get(`/${file}`, (req, res) => res.sendFile(file, { root: frontendRoot }));
 }
 
 const sessions = new Map();
@@ -28,6 +47,28 @@ const failedLogins = new Map();
 const googleAuthorizations = new Map();
 const sessionDuration = 60 * 60 * 1000;
 const lockDuration = 15 * 60 * 1000;
+
+let connectionCheck;
+let connectionCheckedAt = 0;
+app.get('/connectivity', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!connectionCheck || Date.now() - connectionCheckedAt > 15000) {
+        connectionCheckedAt = Date.now();
+        connectionCheck = (async () => {
+            try {
+                const response = await fetch('https://www.gstatic.com/generate_204', {
+                    redirect: 'error', signal: AbortSignal.timeout(3500),
+                });
+                await response.body?.cancel();
+                return response.status === 204;
+            } catch (error) {
+                console.warn('Internet connectivity probe failed:', error.message);
+                return false;
+            }
+        })();
+    }
+    res.json({ online: await connectionCheck });
+});
 
 function cookieValue(req, name) {
     return (req.headers.cookie || '').split(';').map(part => part.trim())
@@ -247,7 +288,7 @@ app.delete('/settings/google', requireProfile, async (req, res) => {
 });
 
 app.get('/', (req, res) => {
-    res.sendFile('index.html', { root: '.' });
+    res.sendFile('index.html', { root: frontendRoot });
 });
 
 function validateEvent(req, res, next) {
