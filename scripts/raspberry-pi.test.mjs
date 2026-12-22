@@ -167,6 +167,8 @@ test('Kiosk waits for readiness and selects Wayland or X11 without weakening Chr
         assert.equal(Number(readFileSync(f.env.TEST_CURL_COUNT, 'utf8')), 3);
         const args = readFileSync(f.env.TEST_BROWSER, 'utf8').trim().split('\n');
         assert.ok(args.includes('--kiosk'));
+        assert.ok(args.includes('--start-maximized'));
+        assert.ok(args.includes('--start-fullscreen'));
         assert.ok(args.includes(`--ozone-platform=${platform}`));
         assert.ok(args.includes(`--user-data-dir=${f.home}/.local/share/family-calendar/chromium`));
         assert.ok(args.includes('http://localhost:3000/'));

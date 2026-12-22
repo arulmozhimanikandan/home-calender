@@ -48,6 +48,8 @@ chmod 700 "$browser_data"
 
 exec "$browser" \
     --kiosk \
+    --start-maximized \
+    --start-fullscreen \
     --no-first-run \
     --no-default-browser-check \
     --noerrdialogs \

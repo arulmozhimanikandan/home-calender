@@ -266,6 +266,11 @@ path; rerun setup if you move it.
 These scripts target Raspberry Pi OS, not macOS. Hardware-specific display and
 touchscreen behavior must be checked on the Pi.
 
+On Raspberry Pi OS using Wayfire, Chromium can sometimes open as a thin strip
+instead of filling the display. The kiosk launcher requests both maximized and
+fullscreen startup to work around this. If an older launcher has this problem,
+update `scripts/start-kiosk.sh`, close the old kiosk window, and launch it again.
+
 ### Pi error: no such built-in module `node:sqlite`
 
 `node:sqlite` is built into supported Node.js versions; installing an npm SQLite
