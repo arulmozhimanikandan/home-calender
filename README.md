@@ -46,12 +46,13 @@ For development against unbundled frontend files, remove only the generated
 Packaging alone does not publish an update. The maintenance updater below
 accepts only signed releases published to the configured repository.
 
-## Signed online updates (maintenance command only)
+## Signed online updates
 
 The update source is the public GitHub repository
 [`arulmozhimanikandan/home-calender`](https://github.com/arulmozhimanikandan/home-calender).
-No GitHub token is stored on the Pi. There is deliberately no in-app update
-button: installation is a maintenance operation from a terminal or SSH.
+No GitHub token is stored on the Pi. Any signed-in family member can open
+**Menu → Settings → App updates**, check for a release, and confirm installation.
+Terminal commands remain available for maintenance.
 
 ### One-time release signing setup
 
@@ -73,8 +74,12 @@ directory with mode 700 and the key file with mode 600. Never fetch a replacemen
 trust key from a release or publish the private key. Key rotation currently
 requires another trusted manual public-key installation.
 
-Install this updater-enabled application on the Pi manually once (including its
-production dependencies), and restart its service. Older versions without the
+Install this updater-enabled application on the Pi manually once and **rerun the
+Desktop or Lite installer below** to enable in-app installation. This installs
+an independent, non-root `family-calendar-update.service` and a request-file
+watcher, `family-calendar-update.path`. A narrowly scoped polkit rule lets the
+primary Pi user start/stop only `family-calendar.service`; no sudoers rule or
+root update worker is installed. Older versions without the
 updater and `/health` endpoint must be bootstrapped this way. The Node runtime
 must remain outside the application directory, as with the Pi installer. If the
 installer installed a private Node runtime, put its `bin` directory on your
@@ -104,14 +109,29 @@ No release or signing key is published automatically by these scripts.
 
 ### Update the Pi
 
-From its installed application directory, as the primary Pi user, **not root**:
+On the calendar, sign in, open **Menu → Settings → App updates**, and select
+**Check for updates**. If a newer signed release is available, choose
+**Install update**, review the version, then **Install now**. Cancel does not
+queue an installation. Checks and downloads require internet; local calendar
+data and cached imports remain available if a check fails offline.
+
+The independent worker continues when the backend stops or its directory is
+replaced. A progress banner waits through temporary disconnections, and the same
+browser tab resumes progress after reload using a private job token. When the
+update finishes, reload the calendar and sign in again. Other tabs can see that
+an update is pending in Settings. Do not turn off the Pi during installation.
+Without the trusted public key, checks stay disabled; without the updated Pi
+installer, only checks and the terminal installation method are available.
+
+Alternatively, from the installed application directory, as the primary Pi user,
+**not root**:
 
 ```sh
 npm run update:check
 npm run update:install -- --yes
 ```
 
-The install command requires sudo permission for the existing
+The terminal install command requires sudo permission for the existing
 `family-calendar.service`; no passwordless sudo rule is added. A working
 internet connection and an accurate OS clock for HTTPS are required. The
 app-only offline clock cannot correct TLS certificate checks.
@@ -143,6 +163,13 @@ contain credentials and remain on disk; manage their storage and retention
 manually. Do not copy them into a public release or restore an old database over
 newer user activity.
 
+For in-app installation logs and the recovery-directory path, use:
+
+```sh
+journalctl -u family-calendar-update.service --no-pager
+systemctl status family-calendar-update.path --no-pager
+```
+
 ### Interrupted updates
 
 An update lock prevents concurrent installations. After a power loss or killed
@@ -166,6 +193,11 @@ node /path/to/recovery/previous-installation/scripts/update.mjs recover \
 ```
 
 Do not remove a stale update lock without inspecting its recovery state.
+After a worker is killed or power is lost, a queued request may also remain at
+`~/.local/state/family-calendar/update-request.json`. Stop the path watcher and
+worker before manual recovery, inspect their logs and the update lock, and
+complete recovery before removing that specific stale request. Re-enable the
+path watcher afterwards. Never delete the lock or request while an update runs.
 Recovery is a maintenance action, not an unattended power-loss guarantee; test
 the upgrade procedure on your actual Pi before relying on remote updates.
 
@@ -233,6 +265,44 @@ path; rerun setup if you move it.
 
 These scripts target Raspberry Pi OS, not macOS. Hardware-specific display and
 touchscreen behavior must be checked on the Pi.
+
+### Pi error: no such built-in module `node:sqlite`
+
+`node:sqlite` is built into supported Node.js versions; installing an npm SQLite
+package does not fix this error. Check the runtime used by your terminal:
+
+```sh
+node --version
+node -e "require('node:sqlite'); console.log('SQLite available')"
+```
+
+Rerun the Desktop or Lite installer above if Node is older than 22.13. It installs
+a compatible private runtime when needed and points the systemd service at it.
+Your terminal's plain `node` command may still select the old system runtime.
+Reboot and let the configured service start the calendar, or put the installed
+private runtime's `bin` directory on `PATH` before starting it manually.
+
+### Pi error: service has a bad unit file setting
+
+If the logs show `WorkingDirectory= path is not absolute: "/home/..."`, an older
+installer wrote literal quotes around a systemd path setting. Copy the corrected
+installer to the Pi and rerun it in the same Desktop or Lite mode. It regenerates
+the server, update worker, and request watcher definitions, validates them with
+`systemd-analyze verify`, and restarts the server.
+
+For an immediate server-only repair, edit
+`/etc/systemd/system/family-calendar.service` and remove the surrounding quotes
+from the `WorkingDirectory=` value. Keep the absolute application path and any
+spaces unchanged. Do **not** remove quotes from `ExecStart=` arguments. Then run:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl restart family-calendar.service
+systemctl status family-calendar.service --no-pager
+```
+
+No reboot is required for this repair. Rerun the corrected installer afterwards
+to fix the update worker and watcher as well.
 
 ## Calendar views
 

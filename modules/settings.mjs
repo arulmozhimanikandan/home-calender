@@ -1,4 +1,5 @@
 import { getCurrentProfile, showProfilePanel, requestSignIn } from './profiles.mjs';
+import { initializeUpdates } from './updates.mjs';
 
 const panel = document.querySelector('#settings-panel');
 const connectForm = document.querySelector('#apple-connect');
@@ -6,6 +7,7 @@ const selectionForm = document.querySelector('#apple-selection');
 const password = document.querySelector('#apple-password');
 let busy = false;
 let googleResult = new URLSearchParams(window.location.search).get('google');
+const updates = initializeUpdates({ request, operate, panel });
 
 async function request(path, options) {
     const response = await fetch(path, options);
@@ -13,7 +15,9 @@ async function request(path, options) {
         if (response.status === 401) requestSignIn();
         const message = response.headers.get('content-type')?.includes('application/json')
             ? (await response.json()).message : `Settings request failed (${response.status}).`;
-        throw new Error(message);
+        const error = new Error(message);
+        error.status = response.status;
+        throw error;
     }
     return response.status === 204 ? null : response.json();
 }
@@ -60,7 +64,7 @@ function renderGoogle(settings) {
 }
 
 async function loadSettings(profileId) {
-    const [apple, google] = await Promise.all([request('/settings/apple'), request('/settings/google')]);
+    const [apple, google] = await Promise.all([request('/settings/apple'), request('/settings/google'), updates.load(profileId)]);
     if (getCurrentProfile()?.id === profileId && !panel.hidden) {
         render(apple);
         renderGoogle(google);
@@ -96,6 +100,7 @@ async function operate(operation) {
         panel.setAttribute('aria-busy', 'false');
         document.querySelector('#settings-open').disabled = false;
         for (const control of panel.querySelectorAll('input, button:not(#settings-close)')) control.disabled = false;
+        updates.refreshControls();
     }
 }
 

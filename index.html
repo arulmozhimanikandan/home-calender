@@ -28,6 +28,10 @@
             </div>
         </div>
     </header>
+    <section id="update-progress" role="status" hidden>
+        <p id="update-progress-message">Waiting for the update service.</p>
+        <button type="button" id="update-reload" hidden>Reload calendar</button>
+    </section>
     <dialog id="offline-clock" class="profile-panel" aria-labelledby="offline-clock-title">
         <h2 id="offline-clock-title">Confirm date and time</h2>
         <p>Starting without internet? Enter the current local date and time. Only the calendar clock changes, not the device clock.</p>
@@ -73,6 +77,15 @@
             <button type="button" id="settings-close">Close</button>
         </div>
         <p id="settings-error" role="alert" hidden></p>
+        <h2>App updates</h2>
+        <p id="updates-status" role="status">Open Settings to view update status.</p>
+        <button type="button" id="updates-check" disabled>Check for updates</button>
+        <button type="button" id="updates-install" hidden>Install update</button>
+        <div id="updates-confirmation" role="group" aria-label="Confirm calendar update" hidden>
+            <p>Install version <strong id="updates-confirm-version"></strong>? The calendar will briefly disconnect and all members must sign in again. Events and connection settings are preserved. Do not turn off the Pi.</p>
+            <button type="button" id="updates-confirm">Install now</button>
+            <button type="button" id="updates-cancel">Cancel</button>
+        </div>
         <h2>Apple Calendar</h2>
         <p id="apple-status" role="status"></p>
         <form id="apple-connect">

@@ -40,11 +40,16 @@ function fixture(t) {
     stub('id', 'if [[ "$1" == -u ]]; then echo 1000; else echo calendar-test; fi');
     stub('labwc', 'exit 0');
     stub('raspi-config', 'exit 0');
+    stub('systemd-analyze', 'echo "systemd-analyze $*" >> "$TEST_TRACE"');
     stub('npm', 'echo "npm $*" >> "$TEST_TRACE"');
     stub('sudo', `
 echo "sudo $*" >> "$TEST_TRACE"
 if [[ "$1" == tee ]]; then
-    cat > "$TEST_UNIT"
+    if [[ "$2" == /etc/systemd/system/family-calendar.service ]]; then
+        cat > "$TEST_UNIT"
+    else
+        cat > "$TEST_UNIT.$(basename "$2")"
+    fi
 elif [[ "$1" == systemctl && "$2" == is-active && "$TEST_SERVICE_FAIL" == 1 ]]; then
     exit 1
 fi`);
@@ -82,15 +87,41 @@ test('Desktop setup creates user-owned startup and a persistent backend service'
     const result = f.run('install-raspberry-pi.sh', 'desktop');
     assert.equal(result.status, 0, result.stderr);
     const unit = readFileSync(f.env.TEST_UNIT, 'utf8');
-    assert.ok(unit.includes(`WorkingDirectory="${f.app}"`));
+    assert.ok(unit.includes(`\nWorkingDirectory=${f.app}\n`));
     assert.ok(unit.includes(`ExecStart="${join(f.bin, 'node')}" --env-file-if-exists=.env server.mjs`));
     assert.match(unit, /User=calendar-test/);
     assert.match(unit, /Restart=on-failure/);
+    assert.match(unit, /Environment=FAMILY_CALENDAR_WEB_UPDATES=1/);
+    const worker = readFileSync(`${f.env.TEST_UNIT}.family-calendar-update.service`, 'utf8');
+    assert.match(worker, /Type=oneshot/);
+    assert.match(worker, /User=calendar-test/);
+    assert.match(worker, /Environment=FAMILY_CALENDAR_UPDATE_SERVICE=1/);
+    assert.ok(worker.includes(`\nWorkingDirectory=${f.home}\n`));
+    assert.ok(worker.includes(`${f.app}/scripts/update-worker.mjs`));
+    const watcher = readFileSync(`${f.env.TEST_UNIT}.family-calendar-update.path`, 'utf8');
+    assert.ok(watcher.includes(`\nPathExists=${f.home}/.local/state/family-calendar/update-request.json\n`));
+    const rule = readFileSync(`${f.env.TEST_UNIT}.49-family-calendar.rules`, 'utf8');
+    assert.match(rule, /action\.lookup\("unit"\) === "family-calendar\.service"/);
+    assert.match(rule, /subject\.user === "calendar-test"/);
+    assert.doesNotMatch(rule, /ALL|sudoers/);
     assert.equal(statSync(join(f.app, '.env')).mode & 0o777, 0o600);
     const entry = readFileSync(join(autostart, 'family-calendar.desktop'), 'utf8');
     assert.ok(entry.includes(`Exec=/bin/bash "${f.app}/scripts/start-kiosk.sh"`));
     assert.equal(readFileSync(join(autostart, 'other.desktop'), 'utf8'), 'unrelated startup');
     assert.match(readFileSync(f.env.TEST_TRACE, 'utf8'), /do_boot_behaviour B4/);
+    const trace = readFileSync(f.env.TEST_TRACE, 'utf8');
+    assert.ok(trace.includes('systemd-analyze verify /etc/systemd/system/family-calendar.service /etc/systemd/system/family-calendar-update.service /etc/systemd/system/family-calendar-update.path'));
+    assert.ok(trace.indexOf('systemd-analyze verify') < trace.indexOf('sudo systemctl daemon-reload'));
+});
+
+test('Invalid systemd units stop setup before restarting the backend or enabling auto-login', t => {
+    const f = fixture(t);
+    f.stub('systemd-analyze', 'echo "WorkingDirectory path is not absolute" >&2; exit 1');
+    const result = f.run('install-raspberry-pi.sh', 'desktop');
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /WorkingDirectory path is not absolute/);
+    assert.doesNotMatch(readFileSync(f.env.TEST_TRACE, 'utf8'), /systemctl (daemon-reload|restart)|do_boot_behaviour/);
+    assert.equal(existsSync(join(f.home, '.config', 'autostart', 'family-calendar.desktop')), false);
 });
 
 test('Lite setup preserves login configuration and updates its own startup block on rerun', t => {

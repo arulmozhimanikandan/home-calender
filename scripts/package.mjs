@@ -30,6 +30,7 @@ async function packageApp(root = projectRoot) {
         'index.html', 'README.md', 'package-lock.json',
         'scripts/build.mjs', 'scripts/package.mjs',
         'scripts/update.mjs', 'scripts/release-manifest.mjs', 'scripts/sign-release.mjs',
+        'scripts/update-worker.mjs', 'scripts/update-job.mjs',
         'scripts/install-raspberry-pi.sh', 'scripts/start-kiosk.sh',
         'dist/index.html', 'dist/index.mjs', 'dist/style.css',
     ]);

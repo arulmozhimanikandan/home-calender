@@ -10,6 +10,7 @@ import { AppleError } from './modules/db/services/apple-client.mjs';
 import { CredentialError } from './modules/db/services/credentials.mjs';
 import { getGoogleSettings, connectGoogle, syncGoogle, disconnectGoogle } from './modules/db/services/google.services.mjs';
 import { GoogleError, googleConfiguration, createGoogleAuthorization } from './modules/db/services/google-client.mjs';
+import { updateManager, UpdateError } from './modules/db/services/updates.services.mjs';
 
 const app = express();
 const port = 3000;
@@ -23,7 +24,7 @@ if (frontendRoot === 'dist') {
 
 app.use(express.json({ limit: '16kb' }));
 app.use((req, res, next) => {
-    if (req.path !== '/health' && existsSync('.calendar-maintenance')) {
+    if (!['/health', '/updates/progress'].includes(req.path) && existsSync('.calendar-maintenance')) {
         return res.status(503).json({ message: 'Calendar maintenance in progress. Please reload shortly.' });
     }
     next();
@@ -37,7 +38,7 @@ app.use(['/profiles', '/session', '/settings'], (req, res, next) => {
 });
 if (frontendRoot === '.') app.use('/modules/calender', express.static('modules/calender'));
 const frontendFiles = frontendRoot === 'dist'
-    ? ['index.mjs', 'style.css'] : ['index.mjs', 'style.css', 'modules/profiles.mjs', 'modules/settings.mjs', 'modules/offline.mjs'];
+    ? ['index.mjs', 'style.css'] : ['index.mjs', 'style.css', 'modules/profiles.mjs', 'modules/settings.mjs', 'modules/offline.mjs', 'modules/updates.mjs'];
 for (const file of frontendFiles) {
     app.get(`/${file}`, (req, res) => res.sendFile(file, { root: frontendRoot }));
 }
@@ -112,6 +113,37 @@ function requireProfile(req, res, next) {
 function secureOrLocal(req) {
     return req.secure || ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 }
+
+function updateRequest(req, res, next) {
+    if (!secureOrLocal(req) || req.get('X-Calendar-Request') !== 'update' ||
+        req.get('Sec-Fetch-Site') === 'cross-site' ||
+        (req.get('origin') && req.get('origin') !== `${req.protocol}://${req.get('host')}`)) {
+        return res.status(403).json({ message: 'Manage updates from this device or the same HTTPS calendar page.' });
+    }
+    next();
+}
+
+function updateFailure(error, res) {
+    console.error('Calendar update request failed:', error);
+    res.status(error instanceof UpdateError ? error.status : 502).json({
+        message: error instanceof UpdateError ? error.message
+            : 'Could not manage the update. Check internet access, signed releases, and the Pi update-service configuration.',
+    });
+}
+
+app.get('/settings/updates', requireProfile, async (req, res) => {
+    try { res.json(await updateManager.status()); } catch (error) { updateFailure(error, res); }
+});
+app.post('/settings/updates/check', requireProfile, updateRequest, async (req, res) => {
+    try { res.json(await updateManager.check(req.profile.id)); } catch (error) { updateFailure(error, res); }
+});
+app.post('/settings/updates/install', requireProfile, updateRequest, async (req, res) => {
+    try { res.status(202).json(await updateManager.install(req.profile.id, req.body?.confirmation)); } catch (error) { updateFailure(error, res); }
+});
+app.get('/updates/progress', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try { res.json(await updateManager.progress(req.get('X-Update-Token'))); } catch (error) { updateFailure(error, res); }
+});
 
 app.get('/profiles', (req, res) => res.json(getProfiles()));
 app.get('/session', (req, res) => res.json({ profile: currentProfile(req) }));

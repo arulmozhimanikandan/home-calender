@@ -138,6 +138,27 @@ test('migration preserves old records and saves and reads new end times', async 
             .replace("'../../calender/event-time.mjs'", JSON.stringify(import.meta.resolve('../../calender/event-time.mjs')));
         const googleUrl = `data:text/javascript;base64,${Buffer.from(googleSource).toString('base64')}`;
         const googleService = await import(googleUrl);
+        const updateMockSource = `
+            export class UpdateError extends Error {
+                constructor(message, status) { super(message); this.status = status; }
+            }
+            export const state = { installs: [], checks: [] };
+            export const updateManager = {
+                async status() { return { current_version: '1.0.0', configured: true }; },
+                async check(profileId) { state.checks.push(profileId); return { version: '1.1.0' }; },
+                async install(profileId, confirmation) {
+                    if (confirmation !== 'a'.repeat(64)) throw new UpdateError('Expired confirmation.', 409);
+                    state.installs.push({ profileId, confirmation });
+                    return { token: confirmation, version: '1.1.0' };
+                },
+                async progress(token) {
+                    if (token !== 'a'.repeat(64)) throw new UpdateError('Update job not found.', 404);
+                    return { state: 'installing', version: '1.1.0', message: 'Installing fixture.' };
+                },
+            };
+        `;
+        const updateMockUrl = `data:text/javascript;base64,${Buffer.from(updateMockSource).toString('base64')}`;
+        const { state: updateState } = await import(updateMockUrl);
         process.env.GOOGLE_CLIENT_ID = 'test-client';
         process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
         const serverSource = readFileSync(new URL('../../../server.mjs', import.meta.url), 'utf8')
@@ -149,6 +170,7 @@ test('migration preserves old records and saves and reads new end times', async 
             .replace("'./modules/db/services/credentials.mjs'", JSON.stringify(credentialsUrl))
             .replace("'./modules/db/services/google.services.mjs'", JSON.stringify(googleUrl))
             .replace("'./modules/db/services/google-client.mjs'", JSON.stringify(googleClientUrl))
+            .replace("'./modules/db/services/updates.services.mjs'", JSON.stringify(updateMockUrl))
             .replace("'./modules/calender/event-time.mjs'", JSON.stringify(import.meta.resolve('../../calender/event-time.mjs')))
             .replace("'./modules/calender/categories.mjs'", JSON.stringify(import.meta.resolve('../../calender/categories.mjs')))
             .replace("existsSync('.calendar-maintenance')", `existsSync(${JSON.stringify(join(directory, 'maintenance-marker'))})`)
@@ -166,7 +188,21 @@ test('migration preserves old records and saves and reads new end times', async 
         assert.equal((await fetch(`${origin}/events`, { method: 'POST' })).status, 503);
         assert.equal((await fetch(`${origin}/index.mjs`)).status, 503);
         assert.equal((await fetch(`${origin}/health`)).status, 200);
+        const progressResponse = await fetch(`${origin}/updates/progress`, {
+            headers: { 'X-Update-Token': 'a'.repeat(64) },
+        });
+        assert.equal(progressResponse.status, 200);
+        assert.equal(progressResponse.headers.get('cache-control'), 'no-store');
+        assert.equal((await progressResponse.json()).state, 'installing');
         rmSync(join(directory, 'maintenance-marker'));
+        assert.equal((await fetch(`${origin}/updates/progress`)).status, 404);
+        for (const [path, method] of [
+            ['/settings/updates', 'GET'],
+            ['/settings/updates/check', 'POST'],
+            ['/settings/updates/install', 'POST'],
+        ]) {
+            assert.equal((await fetch(`${origin}${path}`, { method })).status, 401);
+        }
         const realFetch = globalThis.fetch;
         const realNow = Date.now.bind(Date);
         let probeCalls = 0;
@@ -230,6 +266,39 @@ test('migration preserves old records and saves and reads new end times', async 
         assert.equal((await (await fetch(`${origin}/session`, { headers: { Cookie: oldCookie } })).json()).profile, null);
         const headers = { ...jsonHeaders, Cookie: cookie };
         assert.equal((await (await fetch(`${origin}/session`, { headers })).json()).profile.id, profile.id);
+        const updateStatus = await fetch(`${origin}/settings/updates`, { headers });
+        assert.equal(updateStatus.status, 200);
+        assert.equal(updateStatus.headers.get('cache-control'), 'no-store');
+        for (const extraHeaders of [
+            {},
+            { 'X-Calendar-Request': 'update', Origin: 'https://other.invalid' },
+            { 'X-Calendar-Request': 'update', 'Sec-Fetch-Site': 'cross-site' },
+        ]) {
+            for (const action of ['check', 'install']) {
+                assert.equal((await fetch(`${origin}/settings/updates/${action}`, {
+                    method: 'POST', headers: { ...headers, ...extraHeaders }, body: '{}',
+                })).status, 403);
+            }
+        }
+        assert.equal(updateState.checks.length, 0);
+        assert.equal(updateState.installs.length, 0);
+        const updateHeaders = { ...headers, 'X-Calendar-Request': 'update', Origin: origin };
+        assert.equal((await fetch(`${origin}/settings/updates/check`, {
+            method: 'POST', headers: updateHeaders,
+        })).status, 200);
+        assert.deepEqual(updateState.checks, [profile.id]);
+        assert.equal((await fetch(`${origin}/settings/updates/install`, {
+            method: 'POST', headers: updateHeaders, body: '{"confirmation":"expired"}',
+        })).status, 409);
+        const installation = await fetch(`${origin}/settings/updates/install`, {
+            method: 'POST', headers: updateHeaders,
+            body: JSON.stringify({ confirmation: 'a'.repeat(64) }),
+        });
+        assert.equal(installation.status, 202);
+        assert.deepEqual(updateState.installs, [{ profileId: profile.id, confirmation: 'a'.repeat(64) }]);
+        assert.equal((await (await fetch(`${origin}/updates/progress`, {
+            headers: { 'X-Update-Token': (await installation.json()).token },
+        })).json()).state, 'installing');
         for (const path of ['/modules/db/database.mjs', '/modules/family-calendar-data/calendar.sqlite', '/modules/family-calendar-data/calendar.key']) {
             assert.equal((await fetch(`${origin}${path}`)).status, 404);
         }

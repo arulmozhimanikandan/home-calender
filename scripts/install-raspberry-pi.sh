@@ -25,12 +25,16 @@ if [[ ! "$app_dir" =~ ^/[a-zA-Z0-9_./\ -]+$ || ! "$HOME" =~ ^/[a-zA-Z0-9_./\ -]+
     exit 1
 fi
 user="$(id -un)"
+if [[ ! "$user" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+    echo "The service user name contains unsupported characters." >&2
+    exit 1
+fi
 if [[ "$mode" == desktop ]] && ! command -v labwc >/dev/null && ! command -v startlxde-pi >/dev/null; then
     echo "No Raspberry Pi desktop found. Use lite mode for Raspberry Pi OS Lite." >&2
     exit 1
 fi
 
-packages=(chromium curl ca-certificates xz-utils)
+packages=(chromium curl ca-certificates xz-utils polkitd)
 if [[ "$mode" == lite ]]; then
     packages+=(cage dbus-user-session dbus)
 fi
@@ -97,9 +101,10 @@ printf '%s\n' \
     '[Service]' \
     'Type=simple' \
     "User=$user" \
-    "WorkingDirectory=\"$app_dir\"" \
+    "WorkingDirectory=$app_dir" \
     "ExecStart=\"$node_bin\" --env-file-if-exists=.env server.mjs" \
     'Environment=NODE_ENV=production' \
+    'Environment=FAMILY_CALENDAR_WEB_UPDATES=1' \
     'Restart=on-failure' \
     'RestartSec=5' \
     'UMask=0077' \
@@ -108,6 +113,53 @@ printf '%s\n' \
     '[Install]' \
     'WantedBy=multi-user.target' |
     sudo tee /etc/systemd/system/family-calendar.service >/dev/null
+
+printf '%s\n' \
+    '[Unit]' \
+    'Description=Family calendar signed update worker' \
+    'After=network.target' \
+    '' \
+    '[Service]' \
+    'Type=oneshot' \
+    "User=$user" \
+    "WorkingDirectory=$HOME" \
+    "ExecStart=\"$node_bin\" \"$app_dir/scripts/update-worker.mjs\"" \
+    'Environment=FAMILY_CALENDAR_UPDATE_SERVICE=1' \
+    "Environment=\"HOME=$HOME\"" \
+    'UMask=0077' \
+    'NoNewPrivileges=true' \
+    'TimeoutStartSec=30min' |
+    sudo tee /etc/systemd/system/family-calendar-update.service >/dev/null
+
+mkdir -p "$HOME/.local/state/family-calendar"
+chmod 700 "$HOME/.local/state/family-calendar"
+printf '%s\n' \
+    '[Unit]' \
+    'Description=Watch for confirmed calendar update requests' \
+    '' \
+    '[Path]' \
+    "PathExists=$HOME/.local/state/family-calendar/update-request.json" \
+    'Unit=family-calendar-update.service' \
+    '' \
+    '[Install]' \
+    'WantedBy=multi-user.target' |
+    sudo tee /etc/systemd/system/family-calendar-update.path >/dev/null
+
+sudo install -d -m 755 /etc/polkit-1/rules.d
+cat <<EOF | sudo tee /etc/polkit-1/rules.d/49-family-calendar.rules >/dev/null
+polkit.addRule(function(action, subject) {
+    if (subject.user === "$user" &&
+        action.id === "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") === "family-calendar.service" &&
+        (action.lookup("verb") === "start" || action.lookup("verb") === "stop")) {
+        return polkit.Result.YES;
+    }
+});
+EOF
+systemd-analyze verify \
+    /etc/systemd/system/family-calendar.service \
+    /etc/systemd/system/family-calendar-update.service \
+    /etc/systemd/system/family-calendar-update.path
 sudo systemctl daemon-reload
 sudo systemctl enable family-calendar.service
 sudo systemctl restart family-calendar.service
@@ -156,7 +208,9 @@ EOF
     sudo raspi-config nonint do_boot_behaviour B2
 fi
 sudo raspi-config nonint do_blanking 1
+sudo systemctl enable --now family-calendar-update.path
 
 echo "Installed for $user in $app_dir."
 echo "Reboot the Pi to start the full-screen calendar. Enable SSH first for maintenance."
 echo "Server logs: journalctl -u family-calendar.service -f"
+echo "In-app updates need the trusted release public key. Update logs: journalctl -u family-calendar-update.service"

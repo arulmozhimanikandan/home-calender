@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as tar from 'tar';
 import { repository, verifyManifest, verifyArchive, isNewer, download, latestRelease } from './release-manifest.mjs';
-import { applyUpdate, restoreInstallation, validateArchive } from './update.mjs';
+import { applyUpdate, restoreInstallation, validateArchive, runUpdater } from './update.mjs';
 import { signRelease } from './sign-release.mjs';
 
 function signedRelease() {
@@ -62,6 +62,26 @@ test('release discovery verifies manifest signatures and never fetches a key fro
     assert.equal(urls.length, 3);
     assert.equal(urls.some(url => url.includes('.pem')), false);
     await assert.rejects(latestRelease(f.publicPem, async () => new Response('{}', { status: 404 })), /404/);
+});
+
+test('installation refuses releases changed after the signed-in member confirmed them', async t => {
+    const directory = await temporary(t);
+    const f = signedRelease();
+    const originalHome = process.env.HOME;
+    process.env.HOME = directory;
+    t.after(() => {
+        if (originalHome === undefined) delete process.env.HOME;
+        else process.env.HOME = originalHome;
+    });
+    await mkdir(join(directory, '.config', 'family-calendar'), { recursive: true });
+    await writeFile(join(directory, '.config', 'family-calendar', 'release-public.pem'), f.publicPem);
+    t.mock.method(globalThis, 'fetch', async url => {
+        if (url.endsWith('/latest')) return new Response(JSON.stringify({ tag_name: 'v1.1.0', draft: false, prerelease: false }));
+        return new Response(url.endsWith('.sig') ? f.signature : f.bytes);
+    });
+    await assert.rejects(runUpdater('install', true, undefined, {
+        expectedManifest: { ...f.manifest, sha256: 'b'.repeat(64) },
+    }), /changed after confirmation/);
 });
 
 test('release downloads reject unexpected redirect hosts and enforce streaming size limits', async () => {

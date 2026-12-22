@@ -109,6 +109,7 @@ async function applyUpdate(plan, operations) {
         await rename(plan.root, plan.backup);
         await rename(plan.staged, plan.root);
         await operations.service('start');
+        await operations.report?.('validating', 'Checking the new server; access stays in maintenance until validation completes.');
         await operations.health(plan.version);
         await operations.commit?.();
         await rm(join(plan.root, marker));
@@ -127,7 +128,7 @@ async function writePlan(lock, plan) {
     await rename(join(lock, 'state.json.tmp'), join(lock, 'state.json'));
 }
 
-async function maintenancePreflight(appRoot, recovering = false) {
+async function maintenancePreflight(appRoot, recovering = false, serviceMode = false) {
     if (process.platform !== 'linux' || process.getuid?.() !== 1000) {
         throw new Error('Install/recover on the Pi as its primary user (UID 1000), not with sudo.');
     }
@@ -140,17 +141,24 @@ async function maintenancePreflight(appRoot, recovering = false) {
     }
     const workingDirectory = command('systemctl', ['show', serviceName, '--property=WorkingDirectory', '--value'], dirname(appRoot), true);
     if (workingDirectory !== appRoot) throw new Error('The installed calendar service points to a different directory. Rerun the Pi installer.');
-    command('sudo', ['-v'], appRoot);
+    if (!serviceMode) command('sudo', ['-v'], appRoot);
 }
 
-async function runUpdater(action, confirmed, appRoot = root) {
+async function runUpdater(action, confirmed, appRoot = root, { serviceMode = false, expectedManifest, report } = {}) {
+    if (serviceMode && process.env.FAMILY_CALENDAR_UPDATE_SERVICE !== '1') {
+        throw new Error('Non-interactive updates must run through the dedicated update service.');
+    }
     if (!['check', 'install', 'recover'].includes(action) || (action !== 'check' && !confirmed)) {
         throw new Error('Usage: npm run update:check | npm run update:install -- --yes | node scripts/update.mjs recover --yes');
     }
     const lock = join(dirname(appRoot), `.${basename(appRoot)}-update-lock`);
     const operations = {
-        service: async verb => { command('sudo', ['systemctl', verb, serviceName], dirname(appRoot)); },
+        service: async verb => {
+            if (serviceMode) command('systemctl', ['--no-ask-password', verb, serviceName], dirname(appRoot));
+            else command('sudo', ['systemctl', verb, serviceName], dirname(appRoot));
+        },
         health,
+        report,
     };
     if (action === 'recover') {
         await maintenancePreflight(appRoot, true);
@@ -183,13 +191,16 @@ async function runUpdater(action, confirmed, appRoot = root) {
         throw new Error(`Cannot load trusted release public key at ${publicKeyPath}: ${error.message}`);
     });
     const release = await latestRelease(publicKey);
+    if (expectedManifest && ['version', 'sha256', 'bytes', 'archive', 'repository'].some(key => release.manifest[key] !== expectedManifest[key])) {
+        throw new Error('The published release changed after confirmation. Check for updates again.');
+    }
     if (!isNewer(release.manifest.version, current.version)) {
         console.log(`Installed ${current.version}; no newer signed stable release.`);
-        return;
+        return { version: current.version };
     }
     console.log(`Signed update available: ${current.version} -> ${release.manifest.version}`);
     if (action === 'check') return;
-    await maintenancePreflight(root);
+    await maintenancePreflight(root, false, serviceMode);
     await mkdir(lock, { mode: 0o700 }).catch(error => {
         throw new Error(`Cannot lock updates (${error.code}). Another update may be running; use recovery after an interrupted update.`);
     });
@@ -210,6 +221,7 @@ async function runUpdater(action, confirmed, appRoot = root) {
             await writePlan(lock, plan);
         };
         const archive = join(work, release.manifest.archive);
+        await report?.('downloading', 'Downloading the signed calendar update. The calendar is still available.');
         const bytes = await download(release.archiveUrl, release.manifest.bytes);
         verifyArchive(bytes, release.manifest);
         await writeFile(archive, bytes, { mode: 0o600 });
@@ -217,10 +229,12 @@ async function runUpdater(action, confirmed, appRoot = root) {
         await tar.x({ file: archive, cwd: work, strict: true, noChmod: true });
         const stagedManifest = JSON.parse(await readFile(join(plan.staged, 'package.json'), 'utf8'));
         if (stagedManifest.version !== plan.version) throw new Error('Archive package version does not match the signed release.');
+        await report?.('preparing', 'Preparing dependencies. The calendar is still available.');
         command('npm', ['ci', '--omit=dev', '--ignore-scripts', '--engine-strict'], plan.staged);
         command(process.execPath, ['--check', 'server.mjs'], plan.staged);
         console.log(`Installing. Recovery directory: ${work}`);
         process.chdir(dirname(root));
+        await report?.('installing', 'Installing the update. The calendar may disconnect briefly; do not turn off the Pi.');
         try {
             await applyUpdate(plan, operations);
         } catch (error) {
@@ -228,6 +242,7 @@ async function runUpdater(action, confirmed, appRoot = root) {
             throw error;
         }
         console.log(`Installed ${plan.version}. Previous installation retained at ${plan.backup}. Reload the kiosk browser.`);
+        return { version: plan.version };
     } finally {
         if (!keepRecovery) {
             await rm(lock, { recursive: true });
@@ -257,4 +272,4 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
 }
 
-export { applyUpdate, restoreInstallation, validateArchive };
+export { applyUpdate, restoreInstallation, validateArchive, runUpdater };

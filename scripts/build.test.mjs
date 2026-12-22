@@ -30,7 +30,7 @@ async function fixture(t) {
         await writeFile(join(root, file), content);
     }
     await mkdir(join(root, 'scripts'));
-    for (const file of ['build.mjs', 'package.mjs', 'install-raspberry-pi.sh', 'start-kiosk.sh', 'update.mjs', 'release-manifest.mjs', 'sign-release.mjs']) {
+    for (const file of ['build.mjs', 'package.mjs', 'install-raspberry-pi.sh', 'start-kiosk.sh', 'update.mjs', 'release-manifest.mjs', 'sign-release.mjs', 'update-worker.mjs', 'update-job.mjs']) {
         await copyFile(new URL(file, import.meta.url), join(root, 'scripts', file));
     }
     await copyFile(new URL('../package.json', import.meta.url), join(root, 'package.json'));
