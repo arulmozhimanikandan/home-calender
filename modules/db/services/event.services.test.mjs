@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { request as httpRequest } from 'node:http';
 import { eventRange } from '../../calender/event-time.mjs';
 
 test('event times support overnight and month/year boundaries', () => {
@@ -159,6 +160,20 @@ test('migration preserves old records and saves and reads new end times', async 
         `;
         const updateMockUrl = `data:text/javascript;base64,${Buffer.from(updateMockSource).toString('base64')}`;
         const { state: updateState } = await import(updateMockUrl);
+        const kioskMockSource = `
+            export class KioskError extends Error {
+                constructor(message, status) { super(message); this.status = status; }
+            }
+            export const state = { requests: [] };
+            export const kioskManager = {
+                requestMaintenance(pin) {
+                    if (pin !== '123456') throw new KioskError('Incorrect owner PIN.', 401);
+                    state.requests.push(pin);
+                },
+            };
+        `;
+        const kioskMockUrl = `data:text/javascript;base64,${Buffer.from(kioskMockSource).toString('base64')}`;
+        const { state: kioskState } = await import(kioskMockUrl);
         process.env.GOOGLE_CLIENT_ID = 'test-client';
         process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
         const serverSource = readFileSync(new URL('../../../server.mjs', import.meta.url), 'utf8')
@@ -171,6 +186,7 @@ test('migration preserves old records and saves and reads new end times', async 
             .replace("'./modules/db/services/google.services.mjs'", JSON.stringify(googleUrl))
             .replace("'./modules/db/services/google-client.mjs'", JSON.stringify(googleClientUrl))
             .replace("'./modules/db/services/updates.services.mjs'", JSON.stringify(updateMockUrl))
+            .replace("'./modules/db/services/kiosk.services.mjs'", JSON.stringify(kioskMockUrl))
             .replace("'./modules/calender/event-time.mjs'", JSON.stringify(import.meta.resolve('../../calender/event-time.mjs')))
             .replace("'./modules/calender/categories.mjs'", JSON.stringify(import.meta.resolve('../../calender/categories.mjs')))
             .replace("existsSync('.calendar-maintenance')", `existsSync(${JSON.stringify(join(directory, 'maintenance-marker'))})`)
@@ -179,6 +195,28 @@ test('migration preserves old records and saves and reads new end times', async 
         await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
         const url = `http://127.0.0.1:${server.address().port}/events`;
         const origin = `http://127.0.0.1:${server.address().port}`;
+        const kioskHeaders = { 'Content-Type': 'application/json', 'X-Calendar-Request': 'kiosk-maintenance', Host: 'localhost:3000' };
+        const requestKiosk = (headers, body) => new Promise((resolve, reject) => {
+            const req = httpRequest(`${origin}/kiosk/maintenance`, { method: 'POST', headers }, res => {
+                res.resume();
+                res.on('end', () => resolve(res));
+            });
+            req.on('error', reject);
+            req.end(JSON.stringify({ pin: body }));
+        });
+        for (const extra of [
+            { Host: 'other.invalid:3000' },
+            { Origin: 'http://other.invalid' },
+            { 'Sec-Fetch-Site': 'cross-site' },
+            { 'X-Calendar-Request': 'wrong' },
+        ]) {
+            assert.equal((await requestKiosk({ ...kioskHeaders, ...extra }, '123456')).statusCode, 403);
+        }
+        assert.equal((await requestKiosk(kioskHeaders, '000000')).statusCode, 401);
+        const maintenanceResponse = await requestKiosk({ ...kioskHeaders, Origin: 'http://localhost:3000' }, '123456');
+        assert.equal(maintenanceResponse.statusCode, 202);
+        assert.equal(maintenanceResponse.headers['cache-control'], 'no-store');
+        assert.deepEqual(kioskState.requests, ['123456']);
         const healthResponse = await fetch(`${origin}/health`);
         assert.equal(healthResponse.status, 200);
         assert.equal(healthResponse.headers.get('cache-control'), 'no-store');

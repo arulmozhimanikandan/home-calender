@@ -27,6 +27,14 @@ else
     echo "No display session found. Run from the Desktop or inside Cage on Lite." >&2
     exit 1
 fi
+if [[ "${FAMILY_CALENDAR_KIOSK_SUPERVISE:-}" == 1 && "${FAMILY_CALENDAR_SUPERVISED:-}" != 1 ]]; then
+    if [[ ! -f "$HOME/.config/family-calendar/kiosk-owner.json" ]]; then
+        echo "Owner PIN is not configured. Run scripts/set-kiosk-pin.sh before enabling supervision." >&2
+        exit 1
+    fi
+    script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+    exec bash "$script_dir/supervise-kiosk.sh"
+fi
 
 echo "Waiting for the calendar at http://localhost:3000..."
 ready=false

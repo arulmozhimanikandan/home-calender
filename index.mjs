@@ -2,6 +2,7 @@ import { initializeCalendar } from './modules/calender/calendar-view.mjs';
 import { initializeProfiles } from './modules/profiles.mjs';
 import './modules/settings.mjs';
 import { initializeOffline } from './modules/offline.mjs';
+import './modules/kiosk.mjs';
 
 const menu = document.querySelector('.profile-menu');
 const menuToggle = document.querySelector('#profile-menu-toggle');

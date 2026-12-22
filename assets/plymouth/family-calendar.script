@@ -1,0 +1,39 @@
+Window.SetBackgroundTopColor(0.90, 0.94, 0.92);
+Window.SetBackgroundBottomColor(0.69, 0.80, 0.73);
+
+fun calendar_line(text, offset, font) {
+    picture = Image.Text(text, 0.12, 0.23, 0.21, 1, font);
+    line = Sprite(picture);
+    line.SetX(Window.GetX() + (Window.GetWidth() - picture.GetWidth()) / 2);
+    line.SetY(Window.GetY() + Window.GetHeight() / 2 + offset);
+    line.SetZ(10);
+    return line;
+}
+
+heading = calendar_line("Family Calendar", -30, "Sans Bold 36");
+notice = calendar_line("Starting...", 35, "Sans 18");
+prompt_line = null;
+
+fun calendar_message(text) {
+    notice = null;
+    notice = calendar_line(text, 35, "Sans 18");
+}
+
+fun calendar_password(prompt, bullets) {
+    prompt_line = null;
+    prompt_line = calendar_line(prompt + " (input hidden)", 80, "Sans 18");
+}
+
+fun calendar_question(prompt, entry) {
+    prompt_line = null;
+    prompt_line = calendar_line(prompt + " " + entry, 80, "Sans 18");
+}
+
+fun calendar_normal() {
+    prompt_line = null;
+}
+
+Plymouth.SetMessageFunction(calendar_message);
+Plymouth.SetDisplayPasswordFunction(calendar_password);
+Plymouth.SetDisplayQuestionFunction(calendar_question);
+Plymouth.SetDisplayNormalFunction(calendar_normal);

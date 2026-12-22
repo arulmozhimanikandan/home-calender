@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Family Calendar
+Description=Family Calendar startup
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/family-calendar
+ScriptFile=/usr/share/plymouth/themes/family-calendar/family-calendar.script

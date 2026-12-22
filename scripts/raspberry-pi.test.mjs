@@ -14,7 +14,7 @@ function fixture(t) {
     mkdirSync(join(app, 'scripts'), { recursive: true });
     mkdirSync(home);
     mkdirSync(bin);
-    for (const file of ['install-raspberry-pi.sh', 'start-kiosk.sh']) {
+    for (const file of ['install-raspberry-pi.sh', 'start-kiosk.sh', 'enable-kiosk-supervision.sh']) {
         copyFileSync(new URL(file, import.meta.url), join(app, 'scripts', file));
     }
     const env = {
@@ -40,6 +40,7 @@ function fixture(t) {
     stub('id', 'if [[ "$1" == -u ]]; then echo 1000; else echo calendar-test; fi');
     stub('labwc', 'exit 0');
     stub('raspi-config', 'exit 0');
+    stub('flock', 'exit 0');
     stub('systemd-analyze', 'echo "systemd-analyze $*" >> "$TEST_TRACE"');
     stub('npm', 'echo "npm $*" >> "$TEST_TRACE"');
     stub('sudo', `
@@ -124,6 +125,28 @@ test('Invalid systemd units stop setup before restarting the backend or enabling
     assert.equal(existsSync(join(f.home, '.config', 'autostart', 'family-calendar.desktop')), false);
 });
 
+test('Desktop supervision requires a PIN, preserves the launcher backup and survives installer reruns', t => {
+    const f = fixture(t);
+    const missing = f.run('enable-kiosk-supervision.sh');
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /Set an owner PIN/);
+    const config = join(f.home, '.config', 'family-calendar');
+    const autostart = join(f.home, '.config', 'autostart');
+    mkdirSync(config, { recursive: true });
+    mkdirSync(autostart, { recursive: true });
+    writeFileSync(join(config, 'kiosk-owner.json'), '{}');
+    const entry = join(autostart, 'family-calendar.desktop');
+    writeFileSync(entry, 'previous calendar launcher\n');
+    const enabled = f.run('enable-kiosk-supervision.sh');
+    assert.equal(enabled.status, 0, enabled.stderr);
+    assert.match(readFileSync(entry, 'utf8'), /FAMILY_CALENDAR_KIOSK_SUPERVISE=1/);
+    assert.equal(readFileSync(`${entry}.before-supervision`, 'utf8'), 'previous calendar launcher\n');
+    const rerun = f.run('install-raspberry-pi.sh', 'desktop');
+    assert.equal(rerun.status, 0, rerun.stderr);
+    assert.match(readFileSync(entry, 'utf8'), /FAMILY_CALENDAR_KIOSK_SUPERVISE=1/);
+    assert.equal(readFileSync(`${entry}.before-supervision`, 'utf8'), 'previous calendar launcher\n');
+});
+
 test('Lite setup preserves login configuration and updates its own startup block on rerun', t => {
     const f = fixture(t);
     const login = join(f.home, '.bash_profile');
@@ -189,6 +212,15 @@ test('Unavailable display or backend prevents Chromium from launching', t => {
     const unavailable = f.run('start-kiosk.sh');
     assert.equal(unavailable.status, 1);
     assert.match(unavailable.stderr, /Calendar server unavailable/);
+    assert.equal(existsSync(f.env.TEST_BROWSER), false);
+});
+
+test('supervised kiosk refuses to start without an owner PIN', t => {
+    const f = fixture(t);
+    f.env.FAMILY_CALENDAR_KIOSK_SUPERVISE = '1';
+    const result = f.run('start-kiosk.sh');
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Owner PIN is not configured/);
     assert.equal(existsSync(f.env.TEST_BROWSER), false);
 });
 

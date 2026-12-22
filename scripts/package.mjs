@@ -31,6 +31,9 @@ async function packageApp(root = projectRoot) {
         'scripts/build.mjs', 'scripts/package.mjs',
         'scripts/update.mjs', 'scripts/release-manifest.mjs', 'scripts/sign-release.mjs',
         'scripts/update-worker.mjs', 'scripts/update-job.mjs',
+        'scripts/supervise-kiosk.sh', 'scripts/set-kiosk-pin.sh', 'scripts/set-kiosk-pin.mjs', 'scripts/enable-kiosk-supervision.sh',
+        'scripts/setup-boot-splash.sh', 'scripts/quiet-boot.mjs',
+        'assets/plymouth/family-calendar.plymouth', 'assets/plymouth/family-calendar.script',
         'scripts/install-raspberry-pi.sh', 'scripts/start-kiosk.sh',
         'dist/index.html', 'dist/index.mjs', 'dist/style.css',
     ]);

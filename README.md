@@ -271,6 +271,78 @@ instead of filling the display. The kiosk launcher requests both maximized and
 fullscreen startup to work around this. If an older launcher has this problem,
 update `scripts/start-kiosk.sh`, close the old kiosk window, and launch it again.
 
+### Desktop kiosk supervision and owner maintenance
+
+After deploying the new source or release package, restart the calendar service
+so it loads the maintenance endpoint. From the project directory on the Pi,
+set a separate six-digit owner PIN privately, then enable supervision:
+
+```sh
+bash scripts/set-kiosk-pin.sh
+bash scripts/enable-kiosk-supervision.sh
+```
+
+Enter the PIN twice at the Pi terminal; it is not shown and is never a command
+argument. There is no default PIN. The salted hash is stored in the private
+`~/.config/family-calendar/kiosk-owner.json`, separately from family profiles.
+Keep that file out of releases and backups accessible to others. Setup refuses to
+overwrite an existing PIN. If the PIN must be reset, use trusted SSH or local
+OS access to move that specific file to a secure backup and run PIN setup again.
+
+The second command updates the dedicated Desktop autostart entry and keeps its
+previous version as `family-calendar.desktop.before-supervision`. Close the old
+kiosk and log in again or reboot to start supervision. If the browser closes,
+the supervisor reopens it. To enter maintenance on the Pi keyboard, press
+**Ctrl+Alt+Shift+K**, enter the owner PIN, and submit. The kiosk closes and
+reopens after five minutes. Incorrect PINs are rate-limited; the counter resets
+when the backend restarts. The maintenance endpoint accepts requests only from
+the Pi itself. SSH remains available.
+
+This is **best-effort convenience, not a secure lock**. The regular Wayfire
+desktop, system shortcuts, virtual terminals, OS accounts, shutdown, and physical
+access are outside the browser's control. Someone with access to the Pi user
+account can bypass the PIN; the desktop is accessible to anyone during the
+five-minute maintenance period. Use a dedicated locked-down OS session and
+physical security if a security boundary is required. This supervision setup is
+for Raspberry Pi OS Desktop; the existing Lite/Cage startup is unchanged.
+
+To disable supervision, restore the saved Desktop entry or rerun the Desktop
+installer after removing the supervision environment setting from that entry.
+Do not delete the calendar database or the owner PIN to disable supervision.
+
+### Quiet Family Calendar boot splash
+
+On 64-bit Raspberry Pi OS, with SSH and SD-card boot-partition recovery available,
+the optional setup below installs a text-based Plymouth theme and adds `quiet`
+and `splash` to the existing kernel command line:
+
+```sh
+bash scripts/setup-boot-splash.sh
+```
+
+This installs Raspberry Pi OS packages and rebuilds initramfs; it needs internet.
+It preserves the original boot arguments in
+`/boot/firmware/cmdline.txt.family-calendar-backup` and the previous theme name
+in the adjacent `.family-calendar-theme-backup` file. On systems using the
+older `/boot/cmdline.txt`, the script reports the corresponding backup path.
+Conflicting or unusual boot arguments are rejected rather than overwritten.
+If setup fails after making changes, it attempts to restore the previous command
+line and Plymouth theme; check any reported recovery errors before rebooting.
+
+To restore on a Pi using `/boot/firmware`, copy the command-line backup back and
+reapply the theme named in the theme backup:
+
+```sh
+sudo cp /boot/firmware/cmdline.txt.family-calendar-backup /boot/firmware/cmdline.txt
+cat /boot/firmware/cmdline.txt.family-calendar-theme-backup
+sudo plymouth-set-default-theme -R PREVIOUS_THEME
+```
+
+Replace `PREVIOUS_THEME` with the displayed name. This Plymouth splash does not
+replace earlier firmware images and may not hide every diagnostic or shutdown
+message. Important errors and boot prompts may still appear. Test the splash,
+recovery steps, and keyboard maintenance on the actual Pi before relying on them.
+
 ### Pi error: no such built-in module `node:sqlite`
 
 `node:sqlite` is built into supported Node.js versions; installing an npm SQLite

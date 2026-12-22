@@ -30,8 +30,12 @@ async function fixture(t) {
         await writeFile(join(root, file), content);
     }
     await mkdir(join(root, 'scripts'));
-    for (const file of ['build.mjs', 'package.mjs', 'install-raspberry-pi.sh', 'start-kiosk.sh', 'update.mjs', 'release-manifest.mjs', 'sign-release.mjs', 'update-worker.mjs', 'update-job.mjs']) {
+    for (const file of ['build.mjs', 'package.mjs', 'install-raspberry-pi.sh', 'start-kiosk.sh', 'update.mjs', 'release-manifest.mjs', 'sign-release.mjs', 'update-worker.mjs', 'update-job.mjs', 'supervise-kiosk.sh', 'set-kiosk-pin.sh', 'set-kiosk-pin.mjs', 'enable-kiosk-supervision.sh', 'setup-boot-splash.sh', 'quiet-boot.mjs']) {
         await copyFile(new URL(file, import.meta.url), join(root, 'scripts', file));
+    }
+    await mkdir(join(root, 'assets', 'plymouth'), { recursive: true });
+    for (const file of ['family-calendar.plymouth', 'family-calendar.script']) {
+        await copyFile(new URL(`../assets/plymouth/${file}`, import.meta.url), join(root, 'assets', 'plymouth', file));
     }
     await copyFile(new URL('../package.json', import.meta.url), join(root, 'package.json'));
     await copyFile(new URL('../package-lock.json', import.meta.url), join(root, 'package-lock.json'));

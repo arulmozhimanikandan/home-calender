@@ -11,6 +11,7 @@ import { CredentialError } from './modules/db/services/credentials.mjs';
 import { getGoogleSettings, connectGoogle, syncGoogle, disconnectGoogle } from './modules/db/services/google.services.mjs';
 import { GoogleError, googleConfiguration, createGoogleAuthorization } from './modules/db/services/google-client.mjs';
 import { updateManager, UpdateError } from './modules/db/services/updates.services.mjs';
+import { kioskManager, KioskError } from './modules/db/services/kiosk.services.mjs';
 
 const app = express();
 const port = 3000;
@@ -32,13 +33,13 @@ app.use((req, res, next) => {
 app.get('/health', (req, res) => {
     res.set('Cache-Control', 'no-store').json({ version: applicationVersion });
 });
-app.use(['/profiles', '/session', '/settings'], (req, res, next) => {
+app.use(['/profiles', '/session', '/settings', '/kiosk'], (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
 });
 if (frontendRoot === '.') app.use('/modules/calender', express.static('modules/calender'));
 const frontendFiles = frontendRoot === 'dist'
-    ? ['index.mjs', 'style.css'] : ['index.mjs', 'style.css', 'modules/profiles.mjs', 'modules/settings.mjs', 'modules/offline.mjs', 'modules/updates.mjs'];
+    ? ['index.mjs', 'style.css'] : ['index.mjs', 'style.css', 'modules/profiles.mjs', 'modules/settings.mjs', 'modules/offline.mjs', 'modules/updates.mjs', 'modules/kiosk.mjs'];
 for (const file of frontendFiles) {
     app.get(`/${file}`, (req, res) => res.sendFile(file, { root: frontendRoot }));
 }
@@ -130,6 +131,26 @@ function updateFailure(error, res) {
             : 'Could not manage the update. Check internet access, signed releases, and the Pi update-service configuration.',
     });
 }
+
+app.post('/kiosk/maintenance', (req, res) => {
+    const host = req.get('host');
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) ||
+        !['localhost:3000', '127.0.0.1:3000', '[::1]:3000'].includes(host) ||
+        req.get('X-Calendar-Request') !== 'kiosk-maintenance' ||
+        req.get('Sec-Fetch-Site') === 'cross-site' ||
+        (req.get('origin') && req.get('origin') !== `http://${host}`)) {
+        return res.status(403).json({ message: 'Owner maintenance is available only on the Pi.' });
+    }
+    try {
+        kioskManager.requestMaintenance(req.body?.pin);
+        res.status(202).json({ message: 'Owner maintenance started. The kiosk will reopen after five minutes.' });
+    } catch (error) {
+        console.error('Kiosk maintenance request failed:', error);
+        res.status(error instanceof KioskError ? error.status : 500).json({
+            message: error instanceof KioskError ? error.message : 'Could not start kiosk maintenance. Check the Pi logs.',
+        });
+    }
+});
 
 app.get('/settings/updates', requireProfile, async (req, res) => {
     try { res.json(await updateManager.status()); } catch (error) { updateFailure(error, res); }

@@ -32,6 +32,17 @@
         <p id="update-progress-message">Waiting for the update service.</p>
         <button type="button" id="update-reload" hidden>Reload calendar</button>
     </section>
+    <dialog id="kiosk-maintenance" class="profile-panel" aria-labelledby="kiosk-maintenance-title">
+        <h2 id="kiosk-maintenance-title">Owner maintenance</h2>
+        <p>Enter the owner PIN to close the kiosk for five minutes.</p>
+        <form id="kiosk-maintenance-form">
+            <label for="kiosk-owner-pin">Owner PIN</label>
+            <input id="kiosk-owner-pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required>
+            <p id="kiosk-maintenance-error" role="status" hidden></p>
+            <button type="submit">Start maintenance</button>
+            <button type="button" id="kiosk-maintenance-cancel">Cancel</button>
+        </form>
+    </dialog>
     <dialog id="offline-clock" class="profile-panel" aria-labelledby="offline-clock-title">
         <h2 id="offline-clock-title">Confirm date and time</h2>
         <p>Starting without internet? Enter the current local date and time. Only the calendar clock changes, not the device clock.</p>

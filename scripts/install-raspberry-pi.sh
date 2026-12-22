@@ -170,11 +170,16 @@ fi
 
 if [[ "$mode" == desktop ]]; then
     mkdir -p "$HOME/.config/autostart"
+    kiosk_exec="/bin/bash \"$app_dir/scripts/start-kiosk.sh\""
+    if [[ -f "$HOME/.config/autostart/family-calendar.desktop" ]] &&
+        grep -Fq 'FAMILY_CALENDAR_KIOSK_SUPERVISE=1' "$HOME/.config/autostart/family-calendar.desktop"; then
+        kiosk_exec="/usr/bin/env FAMILY_CALENDAR_KIOSK_SUPERVISE=1 $kiosk_exec"
+    fi
     cat > "$HOME/.config/autostart/family-calendar.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Family Calendar
-Exec=/bin/bash "$app_dir/scripts/start-kiosk.sh"
+Exec=$kiosk_exec
 Terminal=false
 EOF
     sudo raspi-config nonint do_boot_behaviour B4
